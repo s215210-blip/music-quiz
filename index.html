@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>來猜歌吧！ - 送舊互動遊戲</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700&display=swap');
+        body {
+            font-family: 'Noto Sans TC', sans-serif;
+            background: linear-gradient(135deg, #1e1e2f 0%, #121212 100%);
+            min-height: 100vh;
+            margin: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .glass {
+            background: rgba(255, 255, 255, 0.05);
+            backdrop-filter: blur(15px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 2rem;
+        }
+        .bar {
+            width: 4px;
+            background: #6366f1;
+            border-radius: 2px;
+            height: 10%;
+        }
+        .animating .bar {
+            animation: bounce 1s ease-in-out infinite alternate;
+        }
+        @keyframes bounce {
+            0% { height: 10%; }
+            100% { height: 100%; }
+        }
+        .bar:nth-child(2) { animation-delay: 0.1s; }
+        .bar:nth-child(3) { animation-delay: 0.3s; }
+        .bar:nth-child(4) { animation-delay: 0.2s; }
+        .bar:nth-child(5) { animation-delay: 0.4s; }
+
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            25% { transform: translateX(-5px); }
+            75% { transform: translateX(5px); }
+        }
+        .animate-shake {
+            animation: shake 0.2s ease-in-out 0s 2;
+        }
+    </style>
+</head>
+<body class="p-4">
+
+    <div class="glass w-full max-w-md p-8 shadow-2xl text-center text-white">
+        <div class="mb-6">
+            <h1 class="text-3xl font-bold mb-2 text-indigo-400">來猜歌吧！</h1>
+            <p class="text-gray-400 text-sm">🎵 送舊派對專用 🎵</p>
+        </div>
+
+        <!-- 狀態顯示區 -->
+        <div class="mb-8 flex flex-col items-center">
+            <div id="statusIcon" class="w-20 h-20 bg-indigo-600 rounded-full flex items-center justify-center mb-6 shadow-lg transition-all duration-300">
+                <svg id="iconSVG" xmlns="http://www.w3.org/2000/svg" class="h-10 w-10" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3" />
+                </svg>
+            </div>
+            
+            <div id="visualizer" class="flex gap-1 h-10 items-end mb-4">
+                <div class="bar"></div>
+                <div class="bar"></div>
+                <div class="bar"></div>
+                <div class="bar"></div>
+                <div class="bar"></div>
+            </div>
+
+            <div id="gameStatus" class="text-lg font-medium text-indigo-200 h-8">準備好後點擊「再來一首」</div>
+        </div>
+
+        <!-- 音頻播放器 -->
+        <audio id="audioElement" preload="auto"></audio>
+
+        <div class="space-y-4">
+            <!-- 核心按鈕 -->
+            <button id="nextBtn" class="w-full bg-indigo-600 hover:bg-indigo-700 py-4 rounded-xl font-bold text-lg transition-all shadow-lg active:scale-95">
+                🎲 再來一首
+            </button>
+
+            <div class="flex gap-2">
+                <button id="playBtn" disabled class="flex-1 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-30 py-3 rounded-xl font-bold transition-all text-white">
+                    ▶️ 播放 (30s)
+                </button>
+                <button id="showAnswerBtn" disabled class="bg-gray-700 hover:bg-gray-600 disabled:opacity-30 px-6 rounded-xl text-sm transition-all text-white">
+                    💡 答案
+                </button>
+            </div>
+
+            <!-- 輸入區 -->
+            <div class="pt-4 border-t border-white/10 text-left">
+                <div class="flex gap-2 mb-2">
+                    <input type="text" id="guessInput" placeholder="猜猜歌名..." class="flex-1 bg-white/10 border border-white/20 rounded-xl px-4 py-3 focus:outline-none focus:border-indigo-500 text-white">
+                    <button id="guessBtn" class="bg-indigo-500 hover:bg-indigo-600 px-6 rounded-xl font-bold text-white transition-all">猜歌</button>
+                </div>
+                <div id="feedback" class="text-sm font-bold h-6 text-center"></div>
+            </div>
+        </div>
+
+        <!-- 底欄狀態 -->
+        <div class="mt-8 flex justify-between items-center text-xs text-gray-500">
+            <span id="remainingCount">剩餘: 5</span>
+            <button id="resetBtn" class="underline hover:text-red-400 transition-colors">重設遊戲</button>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * 修正後的歌單：嚴格對齊實際檔名（包含結尾空格）
+         */
+        const initialPlaylist = [
+            "稻香 .mp3",
+            "美人魚.mp3",
+            "清空.mp3",
+            "晴天 .mp3",
+            "墮 .mp3"
+        ];
+
+        let availableSongs = [...initialPlaylist];
+        let currentSong = "";
+        let timer = null;
+
+        const audio = document.getElementById('audioElement');
+        const nextBtn = document.getElementById('nextBtn');
+        const playBtn = document.getElementById('playBtn');
+        const showAnswerBtn = document.getElementById('showAnswerBtn');
+        const guessBtn = document.getElementById('guessBtn');
+        const guessInput = document.getElementById('guessInput');
+        const feedback = document.getElementById('feedback');
+        const gameStatus = document.getElementById('gameStatus');
+        const remainingCount = document.getElementById('remainingCount');
+        const visualizer = document.getElementById('visualizer');
+        const statusIcon = document.getElementById('statusIcon');
+
+        function updateUI() {
+            remainingCount.textContent = `剩餘: ${availableSongs.length}`;
+        }
+
+        // 功能：暫停所有播放與動畫
+        function stopPlayback() {
+            audio.pause();
+            clearTimeout(timer);
+            visualizer.classList.remove('animating');
+        }
+
+        // 功能：再來一首
+        nextBtn.onclick = () => {
+            if (availableSongs.length === 0) {
+                gameStatus.textContent = "所有歌曲都播放完了！";
+                return;
+            }
+            stopPlayback();
+            statusIcon.classList.remove('bg-emerald-500');
+            statusIcon.classList.add('bg-indigo-600');
+
+            const index = Math.floor(Math.random() * availableSongs.length);
+            currentSong = availableSongs.splice(index, 1)[0];
+            
+            // 透過 encodeURIComponent 處理檔名，確保空格能被瀏覽器正確識別為 %20
+            const encodedFileName = encodeURIComponent(currentSong);
+            audio.src = `songs/${encodedFileName}`;
+            audio.load();
+            
+            gameStatus.textContent = "新題目已選定！";
+            playBtn.disabled = false;
+            showAnswerBtn.disabled = false;
+            guessInput.value = "";
+            feedback.textContent = "";
+            updateUI();
+        };
+
+        // 功能：播放 30 秒
+        playBtn.onclick = () => {
+            if (!audio.src) return;
+            audio.play().then(() => {
+                visualizer.classList.add('animating');
+                gameStatus.textContent = "音樂播放中 (30s)...";
+                clearTimeout(timer);
+                timer = setTimeout(() => {
+                    audio.pause();
+                    visualizer.classList.remove('animating');
+                    gameStatus.textContent = "時間到！請猜歌名";
+                }, 30000);
+            }).catch(e => {
+                console.error("播放失敗:", e);
+                gameStatus.textContent = "找不到檔案，請確認 songs 資料夾路徑";
+            });
+        };
+
+        // 功能：當使用者點擊輸入框時自動暫停
+        guessInput.onfocus = () => {
+            if (!audio.paused) {
+                stopPlayback();
+                gameStatus.textContent = "準備輸入，已自動暫停播放";
+            }
+        };
+
+        // 功能：當使用者開始輸入時自動暫停
+        guessInput.oninput = () => {
+            if (!audio.paused) {
+                stopPlayback();
+                gameStatus.textContent = "輸入中，已自動暫停播放";
+            }
+        };
+
+        // 功能：猜歌比對
+        guessBtn.onclick = () => {
+            if (!currentSong) return;
+            const guess = guessInput.value.trim();
+            // 移除 .mp3 並修剪空格
+            const correctAnswer = currentSong.replace('.mp3', '').trim();
+            
+            if (guess === correctAnswer) {
+                feedback.textContent = "🎉 答對了！太厲害了！";
+                feedback.className = "text-sm font-bold h-6 text-center text-emerald-400";
+                gameStatus.textContent = `正確答案：${correctAnswer}`;
+                statusIcon.classList.remove('bg-indigo-600');
+                statusIcon.classList.add('bg-emerald-500');
+                stopPlayback();
+            } else {
+                feedback.textContent = "❌ 答錯了，再聽一點吧！";
+                feedback.className = "text-sm font-bold h-6 text-center text-red-400";
+                statusIcon.classList.add('animate-shake');
+                setTimeout(() => statusIcon.classList.remove('animate-shake'), 400);
+            }
+        };
+
+        // 功能：看答案
+        showAnswerBtn.onclick = () => {
+            if (!currentSong) return;
+            const correctAnswer = currentSong.replace('.mp3', '').trim();
+            gameStatus.textContent = `答案揭曉：${correctAnswer}`;
+            stopPlayback();
+        };
+
+        // 功能：重設
+        document.getElementById('resetBtn').onclick = () => {
+            availableSongs = [...initialPlaylist];
+            stopPlayback();
+            audio.src = "";
+            playBtn.disabled = true;
+            showAnswerBtn.disabled = true;
+            gameStatus.textContent = "遊戲已重設";
+            statusIcon.classList.remove('bg-emerald-500');
+            statusIcon.classList.add('bg-indigo-600');
+            updateUI();
+        };
+
+        updateUI();
+    </script>
+</body>
+</html>
